@@ -3,7 +3,7 @@ name = "xmip-core-authenticate-password"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-authenticate-password"
+repository = "https://github.com/xmip-io/xmip-core-authenticate-password"
 description = "Authenticate by password: verifies a username and password against the capability's store of salted PBKDF2-HMAC-SHA256 verifiers. A xmip-core-authenticate technology."
 publish.workspace = true
 
