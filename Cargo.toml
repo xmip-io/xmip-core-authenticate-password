@@ -13,7 +13,9 @@ path = "src/lib.rs"
 [dependencies]
 # A Technology depends on its parent Capability, never the reverse
 # (repository-model.md), and on no sibling (ADR-0050 section 6). The
-# mechanism catalog is xmip-core's and the verdict is xmip-core-context's.
+# mechanism is the capability's (`authenticate::mechanism::password`;
+# ADR-0068, amendment 2026-12-04) in xmip-core's types, and the verdict is
+# xmip-core-context's.
 authenticate = { workspace = true }
 # identify for the names a claim carries across the gates (identify::evidence),
 # declared once for the first gate that writes them and this one that reads.
