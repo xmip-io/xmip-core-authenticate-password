@@ -23,7 +23,8 @@ pub const MECHANISM: &str = "PLAIN";
 /// `password`.
 #[must_use]
 pub fn initial(user: &str, password: &str) -> Vec<u8> {
-    let mut message = Vec::with_capacity(user.len() + password.len() + 2);
+    let mut message =
+        Vec::with_capacity(user.len().saturating_add(password.len()).saturating_add(2));
     message.push(0);
     message.extend_from_slice(user.as_bytes());
     message.push(0);
@@ -59,8 +60,9 @@ impl std::fmt::Debug for Plain<'_> {
 /// Where it is not three fields between two NULs, is not UTF-8, or names
 /// no user or no password.
 pub fn read(message: &[u8]) -> Result<Plain<'_>, AuthenticateError> {
-    let text = core::str::from_utf8(message)
-        .map_err(|_| AuthenticateError::new("the PLAIN message is not UTF-8"))?;
+    let text = str::from_utf8(message).map_err(|cause| {
+        AuthenticateError::new(format!("the PLAIN message is not UTF-8: {cause}"))
+    })?;
     let mut fields = text.split('\0');
     let (Some(authzid), Some(user), Some(password), None) =
         (fields.next(), fields.next(), fields.next(), fields.next())
