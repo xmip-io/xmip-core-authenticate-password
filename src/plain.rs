@@ -139,8 +139,12 @@ mod tests {
 
     #[test]
     fn a_plain_message_is_a_password_claim_for_the_gates() {
-        let mut reading = PlainInward.open(MECHANISM, &SASL).expect("offered");
-        let Claim::Presented(claim) = reading.step(&initial("tim", "tanstaaf")).expect("read")
+        let mut reading = PlainInward
+            .open(MECHANISM, &SASL)
+            .expect("PLAIN should be offered");
+        let Claim::Presented(claim) = reading
+            .step(&initial("tim", "tanstaaf"))
+            .expect("the PLAIN message should be read")
         else {
             panic!("a claim");
         };
@@ -151,16 +155,16 @@ mod tests {
         assert!(PlainInward.open("SCRAM-SHA-256", &SASL).is_none());
         let acting = PlainInward
             .open(MECHANISM, &SASL)
-            .expect("offered")
+            .expect("PLAIN should be offered")
             .step(b"Ursel\0Kurt\0xipj3plmq")
-            .expect_err("refused");
+            .expect_err("the PLAIN message should be refused");
         assert!(acting.message.contains("act as 'Ursel'"), "{acting}");
         assert!(!acting.message.contains("xipj3plmq"));
         let other = PlainInward
             .open(MECHANISM, &SASL.for_user("Ursel"))
-            .expect("offered")
+            .expect("PLAIN should be offered")
             .step(&initial("Kurt", "xipj3plmq"))
-            .expect_err("refused");
+            .expect_err("the PLAIN message should be refused");
         assert!(
             other
                 .message
@@ -174,17 +178,22 @@ mod tests {
         // RFC 4616 section 4's example, less its authorization identity.
         let message = initial("tim", "tanstaaftanstaaf");
         assert_eq!(message, b"\0tim\0tanstaaftanstaaf");
-        let read = read(&message).expect("read");
+        let read = read(&message).expect("the PLAIN message should be read");
         assert_eq!((read.authzid, read.user), ("", "tim"));
         assert_eq!(read.password, "tanstaaftanstaaf");
-        let acting = super::read(b"Ursel\0Kurt\0xipj3plmq").expect("read");
+        let acting =
+            super::read(b"Ursel\0Kurt\0xipj3plmq").expect("the PLAIN message should be read");
         assert_eq!((acting.authzid, acting.user), ("Ursel", "Kurt"));
         assert!(!format!("{acting:?}").contains("xipj3plmq"));
     }
 
     #[test]
     fn a_message_of_another_shape_is_refused_in_words() {
-        let refused = |message: &[u8]| read(message).expect_err("refused").message;
+        let refused = |message: &[u8]| {
+            read(message)
+                .expect_err("the PLAIN message should be refused")
+                .message
+        };
         assert!(refused(b"tim\0secret").contains("not an authorization identity"));
         assert!(refused(b"\0tim\0secret\0more").contains("not an authorization identity"));
         assert!(refused(b"\0\0secret").contains("no user"));

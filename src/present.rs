@@ -76,8 +76,9 @@ mod tests {
     use xcore::{Secret, SecretName};
 
     fn password(value: &str) -> Secret {
-        let name = SecretName::new("party-x.login").expect("a name");
-        Secret::new(name, SecretKind::Password, value.as_bytes().to_vec()).expect("a secret")
+        let name = SecretName::new("party-x.login").expect("the secret's name should be valid");
+        Secret::new(name, SecretKind::Password, value.as_bytes().to_vec())
+            .expect("the password should make a secret")
     }
 
     #[test]
@@ -86,11 +87,11 @@ mod tests {
         let identity = Identity::new("xmip-out", &held);
         let login = PasswordPresenter
             .said(identity, LOGIN, &Channel::clear())
-            .expect("a login, the channel the transport's to judge");
+            .expect("a login should present the password, the channel the transport's to judge");
         assert_eq!(login.bytes(), b"drawn-1");
         let plain = PasswordPresenter
             .said(identity, PLAIN, &Channel::protected())
-            .expect("PLAIN");
+            .expect("PLAIN should be presented on a protected channel");
         assert_eq!(plain.bytes(), b"\0xmip-out\0drawn-1");
         assert_eq!(PLAIN.to_string(), "SASL 'PLAIN'");
         assert!(!format!("{login:?}{plain:?}").contains("drawn-1"));
@@ -102,7 +103,7 @@ mod tests {
         let identity = Identity::new("xmip-out", &held);
         let clear = PasswordPresenter
             .said(identity, PLAIN, &Channel::clear())
-            .expect_err("clear");
+            .expect_err("PLAIN on a clear channel should be refused");
         assert!(clear.message.contains("this one is clear"), "{clear}");
         assert!(!clear.message.contains("drawn-2"), "{clear}");
 
@@ -114,7 +115,7 @@ mod tests {
         let broken = password("drawn-3\0x");
         let refused = PasswordPresenter
             .said(Identity::new("xmip-out", &broken), PLAIN, &protected)
-            .expect_err("a NUL");
+            .expect_err("a password holding NUL should be refused");
         assert!(refused.message.contains("party-x.login"), "{refused}");
         assert!(!refused.message.contains("drawn-3"), "{refused}");
         let key = Form::new(Frame::Key, "");
