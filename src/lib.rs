@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+// A Party's bytes and text are read here: every offset, length and index is
+// checked and refused when it does not fit, never wrapped or a panic.
+#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 //! Authenticate by password: a username and a password against the
 //! capability's store of salted verifiers.
@@ -29,6 +32,15 @@ pub mod present;
 
 pub use present::PasswordPresenter;
 
+use std::fmt;
+
+use authenticate::store::CredentialStore;
+use authenticate::{AuthenticateError, Authenticator};
+use context::Verified;
+use identify::Presented;
+use identify::evidence::PASSWORD;
+use xcore::Mechanism;
+
 /// The mechanism this module checks and presents: a username and password
 /// over a protected channel — FTPS, SASL PLAIN, a SQL login. Declared by
 /// the authenticate capability, since the MySQL and MariaDB login plugins
@@ -38,16 +50,18 @@ pub fn mechanism() -> Mechanism {
     authenticate::mechanism::password()
 }
 
-use authenticate::store::CredentialStore;
-use authenticate::{AuthenticateError, Authenticator};
-use context::Verified;
-use identify::Presented;
-use identify::evidence::{self, PASSWORD};
-use xcore::Mechanism;
-
 /// Verifies a `username` claim with a `password` proof against a store.
 pub struct PasswordAuthenticator {
     store: CredentialStore,
+}
+
+/// The iterations alone: the verifiers are secret.
+impl fmt::Debug for PasswordAuthenticator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasswordAuthenticator")
+            .field("iterations", &self.store.iterations())
+            .finish_non_exhaustive()
+    }
 }
 
 impl PasswordAuthenticator {
@@ -69,7 +83,7 @@ impl PasswordAuthenticator {
     /// one way a Receive Location's gate does.
     #[must_use]
     pub fn admits(&self, user: &str, secret: &str) -> bool {
-        let claim = Presented::passed(mechanism(), user).with_proof(evidence::PASSWORD, secret);
+        let claim = Presented::passed(mechanism(), user).with_proof(PASSWORD, secret);
         self.verify(&claim)
             .is_ok_and(|verified| verified == Verified::Proven)
     }
@@ -77,12 +91,12 @@ impl PasswordAuthenticator {
 
 impl Authenticator for PasswordAuthenticator {
     fn mechanism(&self) -> Mechanism {
-        crate::mechanism()
+        mechanism()
     }
 
     fn verify(&self, presented: &Presented) -> Result<Verified, AuthenticateError> {
         authenticate::account::user_claim(presented, &self.mechanism())?;
-        let password = presented.proof(evidence::PASSWORD).ok_or_else(|| {
+        let password = presented.proof(PASSWORD).ok_or_else(|| {
             AuthenticateError::new(format!(
                 "no '{PASSWORD}' proof was presented with the username '{}'",
                 presented.value
@@ -114,7 +128,7 @@ mod tests {
 
     fn claim(username: &str, password: &str) -> Presented {
         Presented::passed(authenticate::mechanism::username(), username)
-            .with_proof(evidence::PASSWORD, password)
+            .with_proof(PASSWORD, password)
     }
 
     #[test]
@@ -122,14 +136,15 @@ mod tests {
         assert_eq!(
             verifier()
                 .verify(&claim("alice", "pencil"))
-                .expect("verified"),
+                .expect("a password claim should be checked"),
             Verified::Proven
         );
         // A claim the first gate already filed under this mechanism reads too.
-        let filed =
-            Presented::passed(mechanism(), "bob").with_proof(evidence::PASSWORD, "correct horse");
+        let filed = Presented::passed(mechanism(), "bob").with_proof(PASSWORD, "correct horse");
         assert_eq!(
-            verifier().verify(&filed).expect("verified"),
+            verifier()
+                .verify(&filed)
+                .expect("a password claim should be checked"),
             Verified::Proven
         );
     }
@@ -138,13 +153,15 @@ mod tests {
     fn a_wrong_password_and_an_unknown_name_are_refused_alike() {
         let verifier = verifier();
         assert_eq!(
-            verifier.verify(&claim("alice", "pen")).expect("verified"),
+            verifier
+                .verify(&claim("alice", "pen"))
+                .expect("a password claim should be checked"),
             Verified::Refused
         );
         assert_eq!(
             verifier
                 .verify(&claim("mallory", "pencil"))
-                .expect("verified"),
+                .expect("a password claim should be checked"),
             Verified::Refused
         );
     }
@@ -161,7 +178,9 @@ mod tests {
     #[test]
     fn a_username_without_a_password_proof_is_refused_by_name() {
         let bare = Presented::passed(authenticate::mechanism::username(), "alice");
-        let failure = verifier().verify(&bare).expect_err("refused");
+        let failure = verifier()
+            .verify(&bare)
+            .expect_err("a username without a password proof should be refused");
         assert!(
             failure.message.contains("'password' proof"),
             "{}",
@@ -173,7 +192,9 @@ mod tests {
     fn another_mechanisms_claim_is_not_this_verifiers() {
         let key = Presented::passed(authenticate::mechanism::api_key(), "k-1")
             .with_proof("api-key", "secret");
-        let failure = verifier().verify(&key).expect_err("refused");
+        let failure = verifier()
+            .verify(&key)
+            .expect_err("another mechanism's claim should be refused");
         assert!(failure.message.contains("'api-key'"), "{}", failure.message);
     }
 
@@ -199,17 +220,17 @@ mod tests {
     fn through_the_gate_a_proven_password_resolves_to_its_party() {
         let verifier = verifier();
         let acceptance = Acceptance::closed().accepting(&mechanism());
-        let filed =
-            Presented::passed(mechanism(), "alice").with_proof(evidence::PASSWORD, "pencil");
-        let identity =
-            authenticate(&acceptance, &[&verifier], &Registry, &filed).expect("accepted");
+        let filed = Presented::passed(mechanism(), "alice").with_proof(PASSWORD, "pencil");
+        let identity = authenticate(&acceptance, &[&verifier], &Registry, &filed)
+            .expect("the proven password should be accepted");
         assert_eq!(identity.party_id, Some(PartyId::new(7)));
         assert_eq!(identity.verified, Verified::Proven);
         assert_eq!(identity.evidence, [] as [(String, String); 0]);
 
-        let wrong = Presented::passed(mechanism(), "alice").with_proof(evidence::PASSWORD, "pen");
+        let wrong = Presented::passed(mechanism(), "alice").with_proof(PASSWORD, "pen");
         assert_eq!(
-            authenticate(&acceptance, &[&verifier], &Registry, &wrong).expect_err("refused"),
+            authenticate(&acceptance, &[&verifier], &Registry, &wrong)
+                .expect_err("a wrong password should be refused"),
             Refusal::NotProven {
                 mechanism: "password".to_string(),
                 detail: "the claim did not hold".to_string()
